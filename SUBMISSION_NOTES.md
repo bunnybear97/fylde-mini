@@ -1,52 +1,35 @@
-# Fylde Clinic developer task – submission notes
+# Fylde task notes
 
-## Part 1: bugs found
+## Part 1 bugs
 
-1. src/lib/pricing.ts (computeTotals) – the delivery fee is a Money string, so `subtotal + delivery` joined the two as text (149 + "4.99" gave "1494.99"). Customers would be charged the wrong amount. Fixed by converting to a number and formatting the total to 2 decimals.
-2. src/lib/pricing.ts (computeTotals) – VAT was calculated as price × 20 / 100, as if VAT were added on top. Our prices already include VAT, so the VAT inside a price is price × 20 / 120. Invoices showed too much VAT (2.40 instead of 2.00 on a £12 item), which is a tax reporting problem.
-3. src/lib/pricing.ts (isPriceLockActive) – the code rounded the elapsed time down to whole days and used `<= 25`, so the lock price was still given up to almost 26 days after dispatch. The rule is exactly 25 × 24 hours. This lost revenue on every late reorder.
-4. src/lib/pricing.ts (lastSinglePenDispatch) – it used `find`, which returns the first matching order in the list, not the most recent dispatch. A returning customer could be measured from an old dispatch and wrongly lose the lock price they are entitled to.
-5. src/app.ts (GET /orders/:id) – the endpoint returned any order by id without checking it belonged to the logged-in user. Any customer could read another patient's order, which is a serious health data breach. It now only returns the user's own orders and responds 404 otherwise, so it does not reveal that other orders exist.
-6. src/app.ts (payment webhook) – a repeated "paid" webhook added the £5 referral credit again each time, and every paid order from a referred customer triggered it, not just the first. The webhook now ignores repeats for an order that is no longer pending, and only rewards the referrer on the customer's first paid order.
-7. src/app.ts (POST /orders) – quantity accepted 0, negative and fractional numbers, which could create zero or negative totals. Quantities must now be whole positive numbers.
+1. pricing.ts computeTotals. The delivery fee is a string so it was getting joined onto the subtotal as text instead of added (149 + "4.99" gave "1494.99"). Customers would be charged the wrong amount. I convert it to a number first now.
+2. pricing.ts computeTotals. VAT was worked out as 20% on top of the price but the prices already include VAT. On a 12 pound item the VAT should be 2.00 not 2.40, so invoices and VAT reports were wrong.
+3. pricing.ts isPriceLockActive. It rounded down to whole days so customers still got the lock price for nearly 26 days instead of 25. That loses money on late reorders.
+4. pricing.ts lastSinglePenDispatch. It took the first matching order instead of the latest dispatch, so a returning customer could be checked against an old order and miss out on a price they should get.
+5. app.ts get order by id. It didn't check who the order belonged to, so any customer could see another patient's order. Now it only returns your own orders and gives a 404 otherwise.
+6. app.ts payment webhook. The referrer got another 5 pounds every time the same paid webhook came in, and it paid out on every order not just the first. Now repeats are ignored and credit is only given on the first paid order.
+7. app.ts create order. Quantity could be 0, negative or a decimal. Now it has to be a whole number above 0.
 
-Each fix has a test in test/pricing.test.ts or test/api.test.ts that fails on the original code.
+There are tests for each of these in the test folder.
 
-## Part 2: notes on nextDispatchDate
+## Part 2 nextDispatchDate
 
-- I convert the approval instant to Europe/London clock time with `Intl.DateTimeFormat` (no extra dependency), so GMT and BST are handled by the platform's time zone data rather than by hand.
-- I then work only with the UK calendar date (held as a UTC-midnight Date), so stepping forward a day never runs into a daylight-saving jump.
-- Same-day dispatch only if the UK date is Monday to Friday, not in `closures`, and the UK hour is before 12. Otherwise I step to the next weekday that is not closed.
-- Tests added: exactly 12:00, 11:59, summer time either side of midday, just after midnight BST on a Monday, both clock-change weekends in 2027, a morning approval on a closed weekday, a closure on the next working day, Friday morning, and an invalid date.
-- A loop cap of 366 days stops an endless loop if the closures list blocked every day.
+I convert the time to UK time with Intl.DateTimeFormat so I don't have to deal with GMT and BST myself. Then I just work with the UK date so moving to the next day isn't affected by the clocks changing.
 
-## Q1. Adding a required column to a 50,000-row Postgres table without downtime
+If it's a weekday, not a closure day and before 12 it goes out the same day. If not I move forward to the next open weekday. I stop the loop after a year in case every day is closed.
 
-I would do it in steps so old and new code both keep working:
-1. Add the column as nullable (or with a constant default, which Postgres 11+ adds instantly without rewriting the table).
-2. Deploy code that writes the new column on every insert and update, while still tolerating nulls when reading.
-3. Backfill existing rows in small batches so the table is not locked for long.
-4. Once there are no nulls left, add the NOT NULL constraint. For large tables I would add a CHECK constraint as NOT VALID, validate it, then set NOT NULL.
-5. Finally deploy code that relies on the column being present.
-So the database change goes first, then code that writes it, then the constraint, then code that depends on it.
+Tests cover 11:59 and 12:00, summer time, just after midnight, both clock change weekends in 2027, closure days, a Friday morning and an invalid date.
 
-## Q2. Making sure a "paid" payment webhook is genuine
+## Questions
 
-A shared secret header can leak and be replayed. In production I would verify the provider's signature (for example an HMAC of the raw request body with the webhook signing secret), compare it in constant time, and reject requests whose timestamp is too old to stop replays. I would also record each event id so duplicates are ignored, and before marking an order paid I would confirm the payment status, amount and currency with the provider's API rather than trusting the webhook body alone. The secret itself would live in a secrets manager, not in code.
+Q1. I wouldn't do it all at once. First add the column as nullable or with a fixed default. Then change the code so it always fills in the new column. Then fill in the old rows in small batches so the table isn't locked for long. When there are no empty values left make it NOT NULL. Last, release the code that depends on it.
 
-## Q3. "I was charged but my order still says pending"
+Q2. A shared secret in a header can leak and then anyone could fake a payment. I'd check the payment provider's signature instead and reject old requests so they can't be replayed. I'd save each event id so the same event isn't handled twice, and check with the provider that the payment really went through for the right amount before marking the order paid. The secret would go in a secrets manager, not in the code.
 
-1. Get the order id and the customer's payment reference, and check the order record (status, paymentId).
-2. Look in the payment provider's dashboard to confirm the payment really succeeded, and for which order and amount.
-3. Check whether the "paid" webhook was sent, and our logs for that delivery: did it reach us, and did we return an error (401 bad secret, 400 validation, 404 order not found, a timeout or a 500)?
-4. If it failed, find out why (for example the order id did not match, or a deploy broke the handler), fix it, and replay the webhook from the provider so the order is updated through the normal path.
-5. Tell the customer what happened, and check whether any other orders were affected in the same time window.
-6. Add monitoring or a regular job that compares provider payments with pending orders so this is caught before customers notice.
+Q3. Get the order id and look at the order in the database. Check the payment provider's dashboard to make sure the payment went through. Look at our logs to see if the paid webhook reached us and why it failed. Fix the cause and resend the webhook so the order updates properly. Let the customer know and check if other orders were hit too. Longer term add a check that compares payments with pending orders.
 
-## Q4. One thing I would change in this codebase
+Q4. I'd store money as whole pence instead of decimals and strings. Decimals can give small rounding errors and keeping money as a string is what caused the delivery bug.
 
-I would store money as integer pence (or use a decimal library) instead of floating point numbers converted to strings. Floating point arithmetic can give rounding errors such as 0.1 + 0.2 = 0.30000000000000004, and the string Money type made the delivery bug easy to write. Working in pence everywhere and formatting only at the edges would remove a whole class of pricing and VAT bugs.
+## AI
 
-## AI tools
-
-I used Claude (Anthropic) as an assistant: to help read through the code against the rules, suggest likely bugs and edge cases, and draft tests and these notes. I reviewed, ran and checked every change myself and can explain each one.
+I used Claude to help me go through the code, find possible bugs and write the tests and notes. I ran and checked everything myself and I can explain every change.
