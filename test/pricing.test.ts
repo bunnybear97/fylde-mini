@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { db, resetDb } from "../src/db";
-import { computeTotals, isPriceLockActive } from "../src/lib/pricing";
+import { computeTotals, isPriceLockActive, lastSinglePenDispatch } from "../src/lib/pricing";
+import type { Order } from "../src/types";
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = new Date("2027-01-20T10:00:00Z");
@@ -80,5 +81,36 @@ describe("computeTotals", () => {
     // VAT inside 27.50 gross at 20% = 27.50 / 6 = 4.58
     expect(t.vat).toBe("4.58");
     expect(t.total).toBe("181.49");
+  });
+});
+
+describe("lastSinglePenDispatch", () => {
+  const order = (id: number, productId: number, dispatchedAt: Date | null): Order => ({
+    id,
+    userId: "u_alice",
+    status: dispatchedAt ? "dispatched" : "paid",
+    lines: [{ productId, quantity: 1, unitPrice: "149.00" }],
+    subtotal: "149.00",
+    vat: "0.00",
+    delivery: "4.99",
+    total: "153.99",
+    createdAt: new Date("2026-10-01T10:00:00Z"),
+    dispatchedAt,
+    paymentId: "pay_1",
+  });
+
+  it("returns the most recent single-pen dispatch, not the first in the list", () => {
+    resetDb();
+    const older = new Date("2026-11-01T10:00:00Z");
+    const newer = new Date("2027-01-05T10:00:00Z");
+    const orders = [order(1, 1, older), order(2, 1, newer)];
+    expect(lastSinglePenDispatch(orders, db.products)).toEqual(newer);
+  });
+
+  it("ignores non-pen orders and undispatched orders", () => {
+    resetDb();
+    const pen = new Date("2026-12-01T10:00:00Z");
+    const orders = [order(1, 1, pen), order(2, 3, new Date("2027-01-10T10:00:00Z")), order(3, 2, null)];
+    expect(lastSinglePenDispatch(orders, db.products)).toEqual(pen);
   });
 });
