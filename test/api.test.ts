@@ -89,4 +89,13 @@ describe("API", () => {
     await pay(second, "pay_2");
     expect(await credit("u_alice")).toBe("5.00");
   });
+
+  it.each([0, -1, 1.5])("rejects an order with quantity %s", async (quantity) => {
+    const res = await post(
+      "/orders",
+      { lines: [{ productId: 1, quantity }] },
+      { "x-user-id": "u_alice" },
+    );
+    expect(res.status).toBe(400);
+  });
 });
