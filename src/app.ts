@@ -119,11 +119,21 @@ app.post("/webhooks/payment", async (c) => {
   if (!order) return c.json({ error: "Not found" }, 404);
 
   if (parsed.data.status === "paid") {
+    // Webhooks can be delivered more than once. If this order is already
+    // paid, acknowledge the retry without repeating side effects (credit).
+    if (order.status !== "pending") return c.json({ ok: true });
+
+    // Was any earlier order from this customer already paid? Only the
+    // customer's FIRST paid order earns the referrer a reward.
+    const isFirstPaidOrder = !db.orders.some(
+      (o) => o.userId === order.userId && o.id !== order.id && o.paymentId !== null,
+    );
+
     order.status = "paid";
     order.paymentId = parsed.data.paymentId;
 
     const customer = db.users.find((u) => u.id === order.userId);
-    if (customer?.referredBy) {
+    if (isFirstPaidOrder && customer?.referredBy) {
       const referrer = db.users.find((u) => u.id === customer.referredBy);
       if (referrer) {
         referrer.credit = (Number(referrer.credit) + REFERRAL_REWARD).toFixed(2);
