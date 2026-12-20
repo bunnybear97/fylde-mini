@@ -71,13 +71,16 @@ export function computeTotals(
     if (!product) throw new Error(`Unknown product ${line.productId}`);
     const lineTotal = Number(line.unitPrice) * line.quantity;
     subtotal += lineTotal;
-    vat += (lineTotal * product.vatRate) / 100;
+    // Prices already include VAT, so the VAT inside a gross amount is
+    // gross * rate / (100 + rate), not gross * rate / 100.
+    vat += (lineTotal * product.vatRate) / (100 + product.vatRate);
   }
-  const total = subtotal + delivery;
+  // `delivery` is a Money string; adding it to a number concatenates strings.
+  const total = subtotal + Number(delivery);
   return {
     subtotal: subtotal.toFixed(2),
     vat: vat.toFixed(2),
-    delivery,
-    total: String(total),
+    delivery: Number(delivery).toFixed(2),
+    total: total.toFixed(2),
   };
 }
