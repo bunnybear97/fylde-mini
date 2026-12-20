@@ -17,7 +17,7 @@
  */
 const CUTOFF_HOUR = 12;
 
-/** Calendar parts of `instant` as seen on a clock in Europe/London. */
+// get the date and hour in UK time
 function ukParts(instant: Date): { y: number; m: number; d: number; hour: number } {
   const fmt = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/London",
@@ -32,10 +32,7 @@ function ukParts(instant: Date): { y: number; m: number; d: number; hour: number
   return { y: get("year"), m: get("month"), d: get("day"), hour: get("hour") };
 }
 
-/**
- * A UK calendar date held as a UTC-midnight Date. Only the Y/M/D matter, so
- * adding days with setUTCDate never meets a daylight-saving jump.
- */
+// keep just the date so adding days isn't affected by clock changes
 function calendarDate(y: number, m: number, d: number): Date {
   return new Date(Date.UTC(y, m - 1, d));
 }
@@ -45,7 +42,7 @@ function toIso(date: Date): string {
 }
 
 function isDispatchDay(date: Date, closed: Set<string>): boolean {
-  const weekday = date.getUTCDay(); // 0 = Sunday, 6 = Saturday
+  const weekday = date.getUTCDay(); // 0 is sunday, 6 is saturday
   return weekday !== 0 && weekday !== 6 && !closed.has(toIso(date));
 }
 
@@ -60,11 +57,10 @@ export function nextDispatchDate(
   const { y, m, d, hour } = ukParts(approvedAt);
   const day = calendarDate(y, m, d);
 
-  // Same day only if it is a dispatch day and approval was before midday UK.
+  // same day if it's open and before 12
   if (isDispatchDay(day, closed) && hour < CUTOFF_HOUR) return toIso(day);
 
-  // Otherwise walk forward to the next dispatch day. The cap guards against an
-  // endless loop if someone passes a closures list covering every weekday.
+  // otherwise go to the next open day (stop after a year just in case)
   for (let i = 0; i < 366; i++) {
     day.setUTCDate(day.getUTCDate() + 1);
     if (isDispatchDay(day, closed)) return toIso(day);

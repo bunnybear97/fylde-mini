@@ -15,8 +15,7 @@ export function lastSinglePenDispatch(
   const singlePenIds = new Set(
     products.filter((p) => p.singlePen).map((p) => p.id),
   );
-  // `find` returned the FIRST matching order in the array, not the most
-  // recent dispatch, so an old dispatch could deny a customer the lock price.
+  // get the latest dispatch, not just the first one found
   let latest: Date | null = null;
   for (const o of orders) {
     if (o.dispatchedAt === null) continue;
@@ -38,8 +37,7 @@ export function isPriceLockActive(
   now: Date,
 ): boolean {
   if (!lastDispatch) return false;
-  // Compare exact elapsed time: flooring to whole days and using <= kept the
-  // lock active for up to ~26 days instead of exactly 25 x 24 hours.
+  // check the exact time, not rounded days
   const elapsed = now.getTime() - lastDispatch.getTime();
   return elapsed < PRICE_LOCK_DAYS * DAY_MS;
 }
@@ -76,11 +74,10 @@ export function computeTotals(
     if (!product) throw new Error(`Unknown product ${line.productId}`);
     const lineTotal = Number(line.unitPrice) * line.quantity;
     subtotal += lineTotal;
-    // Prices already include VAT, so the VAT inside a gross amount is
-    // gross * rate / (100 + rate), not gross * rate / 100.
+    // prices already include vat
     vat += (lineTotal * product.vatRate) / (100 + product.vatRate);
   }
-  // `delivery` is a Money string; adding it to a number concatenates strings.
+  // delivery is a string so convert it first
   const total = subtotal + Number(delivery);
   return {
     subtotal: subtotal.toFixed(2),
