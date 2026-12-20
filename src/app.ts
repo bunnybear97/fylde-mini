@@ -45,8 +45,7 @@ const createOrderSchema = z.object({
     .array(
       z.object({
         productId: z.number().int(),
-        // A quantity of 0, a negative number or 1.5 would produce wrong or
-        // negative totals, so only whole positive quantities are accepted.
+        // must be a whole number above 0
         quantity: z.number().int().positive(),
       }),
     )
@@ -94,8 +93,7 @@ app.post("/orders", async (c) => {
 app.get("/orders/:id", (c) => {
   const userId = c.get("userId");
   const id = Number(c.req.param("id"));
-  // Only return the order if it belongs to the logged-in customer. Returning
-  // 404 (not 403) avoids revealing that another patient's order exists.
+  // only find the order if it belongs to this user
   const order = db.orders.find((o) => o.id === id && o.userId === userId);
   if (!order) return c.json({ error: "Not found" }, 404);
   return c.json({ data: order });
@@ -121,12 +119,10 @@ app.post("/webhooks/payment", async (c) => {
   if (!order) return c.json({ error: "Not found" }, 404);
 
   if (parsed.data.status === "paid") {
-    // Webhooks can be delivered more than once. If this order is already
-    // paid, acknowledge the retry without repeating side effects (credit).
+    // already handled, don't give credit again
     if (order.status !== "pending") return c.json({ ok: true });
 
-    // Was any earlier order from this customer already paid? Only the
-    // customer's FIRST paid order earns the referrer a reward.
+    // credit only on the first paid order
     const isFirstPaidOrder = !db.orders.some(
       (o) => o.userId === order.userId && o.id !== order.id && o.paymentId !== null,
     );
