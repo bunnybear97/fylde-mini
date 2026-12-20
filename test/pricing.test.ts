@@ -44,4 +44,30 @@ describe("computeTotals", () => {
     expect(t.vat).toBe("2.00");
     expect(t.total).toBe("16.99");
   });
+
+  it("returns total as a 2-decimal money string, not a concatenated string", () => {
+    const t = computeTotals(
+      [{ productId: 1, quantity: 2, unitPrice: "149.00" }],
+      db.products,
+      "4.99",
+    );
+    expect(t.subtotal).toBe("298.00");
+    expect(t.total).toBe("302.99");
+  });
+
+  it("extracts the VAT already included in mixed-rate orders", () => {
+    // Vitamin D 12.00 (20%) x2 + sharps bin 3.50 (20%) + pen 149.00 (0%)
+    const t = computeTotals(
+      [
+        { productId: 3, quantity: 2, unitPrice: "12.00" },
+        { productId: 4, quantity: 1, unitPrice: "3.50" },
+        { productId: 1, quantity: 1, unitPrice: "149.00" },
+      ],
+      db.products,
+      "4.99",
+    );
+    // VAT inside 27.50 gross at 20% = 27.50 / 6 = 4.58
+    expect(t.vat).toBe("4.58");
+    expect(t.total).toBe("181.49");
+  });
 });
