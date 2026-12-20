@@ -90,8 +90,11 @@ app.post("/orders", async (c) => {
 
 // View one order
 app.get("/orders/:id", (c) => {
+  const userId = c.get("userId");
   const id = Number(c.req.param("id"));
-  const order = db.orders.find((o) => o.id === id);
+  // Only return the order if it belongs to the logged-in customer. Returning
+  // 404 (not 403) avoids revealing that another patient's order exists.
+  const order = db.orders.find((o) => o.id === id && o.userId === userId);
   if (!order) return c.json({ error: "Not found" }, 404);
   return c.json({ data: order });
 });
