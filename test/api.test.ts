@@ -59,4 +59,34 @@ describe("API", () => {
     const asAlice = await app.request(`/orders/${data.id}`, { headers: { "x-user-id": "u_alice" } });
     expect(asAlice.status).toBe(200);
   });
+
+  const pay = (orderId: number, paymentId: string) =>
+    post(
+      "/webhooks/payment",
+      { orderId, paymentId, status: "paid" },
+      { "x-webhook-secret": "test-secret" },
+    );
+  const placeOrder = async (userId: string) => {
+    const res = await post("/orders", { lines: [{ productId: 3, quantity: 1 }] }, { "x-user-id": userId });
+    return ((await res.json()) as { data: { id: number } }).data.id;
+  };
+  const credit = async (userId: string) => {
+    const { db } = await import("../src/db");
+    return db.users.find((u) => u.id === userId)?.credit;
+  };
+
+  it("credits the referrer only once when the same webhook is delivered twice", async () => {
+    const id = await placeOrder("u_bob");
+    expect((await pay(id, "pay_1")).status).toBe(200);
+    expect((await pay(id, "pay_1")).status).toBe(200);
+    expect(await credit("u_alice")).toBe("5.00");
+  });
+
+  it("credits the referrer only for the referred customer's first paid order", async () => {
+    const first = await placeOrder("u_bob");
+    await pay(first, "pay_1");
+    const second = await placeOrder("u_bob");
+    await pay(second, "pay_2");
+    expect(await credit("u_alice")).toBe("5.00");
+  });
 });
