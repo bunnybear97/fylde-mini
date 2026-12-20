@@ -16,6 +16,17 @@ describe("isPriceLockActive", () => {
     const dispatched = new Date(now.getTime() - 25 * DAY - 60 * 60 * 1000);
     expect(isPriceLockActive(dispatched, now)).toBe(false);
   });
+  it("is on one minute before exactly 25 days", () => {
+    const dispatched = new Date(now.getTime() - 25 * DAY + 60 * 1000);
+    expect(isPriceLockActive(dispatched, now)).toBe(true);
+  });
+  it("is off at exactly 25 x 24 hours", () => {
+    expect(isPriceLockActive(new Date(now.getTime() - 25 * DAY), now)).toBe(false);
+  });
+  it("is off 25 days and 23 hours after dispatch", () => {
+    const dispatched = new Date(now.getTime() - 25 * DAY - 23 * 60 * 60 * 1000);
+    expect(isPriceLockActive(dispatched, now)).toBe(false);
+  });
 });
 
 describe("computeTotals", () => {
