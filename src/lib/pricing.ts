@@ -15,12 +15,17 @@ export function lastSinglePenDispatch(
   const singlePenIds = new Set(
     products.filter((p) => p.singlePen).map((p) => p.id),
   );
-  const match = orders.find(
-    (o) =>
-      o.dispatchedAt !== null &&
-      o.lines.some((l) => singlePenIds.has(l.productId)),
-  );
-  return match?.dispatchedAt ?? null;
+  // `find` returned the FIRST matching order in the array, not the most
+  // recent dispatch, so an old dispatch could deny a customer the lock price.
+  let latest: Date | null = null;
+  for (const o of orders) {
+    if (o.dispatchedAt === null) continue;
+    if (!o.lines.some((l) => singlePenIds.has(l.productId))) continue;
+    if (latest === null || o.dispatchedAt.getTime() > latest.getTime()) {
+      latest = o.dispatchedAt;
+    }
+  }
+  return latest;
 }
 
 /**
